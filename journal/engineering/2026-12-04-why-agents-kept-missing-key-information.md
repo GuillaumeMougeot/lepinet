@@ -50,8 +50,10 @@ without forgetting or filling its context window, and can the repo be agent-agno
 
 ## Not done, and why
 
-- **Skills** (`.agents/skills/`, linked into `.claude/skills/`) for procedures run on an event: submitting to
-  UCloud, recording a result, committing in the shared tree. Proposed, not yet agreed.
+- **Skills**: done the same day (owner's go), after the board. There are six in `.agents/skills/`, linked into
+  `.claude/skills/`: `ucloud-submit`, `record-result`, `commit-shared-tree`, `report-to-supervisor`,
+  `paper-piece`, `refresh-agents-md`. Their procedures left AGENTS.md (now 23.8 k), which lists them for agents
+  other than Claude Code. Doc health checks each skill's frontmatter, link and listing.
 - **A git pre-commit hook running doc health**, which would protect every agent and human, not only Claude Code.
   Proposed.
 

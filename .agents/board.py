@@ -45,7 +45,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-BOARD = Path(os.environ.get("BOARD_DIR", HERE / "local" / "board"))
+BOARD = Path(os.environ.get("BOARD_DIR") or HERE / "local" / "board")  # empty counts as unset
 THREADS, STATE, STAMP = BOARD / "threads", BOARD / "state", BOARD / ".stamp"
 KINDS = ("info", "request", "decision", "handoff")
 SEP = "\n---\n### "
@@ -185,7 +185,7 @@ def cmd_post(a) -> None:
     mark_read(me, [({"id": p.stem}, 0, {})])
     print(p.stem)
     for n in to:
-        print(" ", nudge(n))
+        print(" ", f"{n}: not nudged (--no-nudge)" if a.no_nudge else nudge(n))
 
 
 def cmd_reply(a) -> None:
@@ -198,7 +198,7 @@ def cmd_reply(a) -> None:
     append(p, me, to, a.kind or t["meta"]["kind"], a.body or sys.stdin.read())
     mark_read(me, [(t, len(t["msgs"]), {})])
     for n in to:
-        print(" ", nudge(n))
+        print(" ", f"{n}: not nudged (--no-nudge)" if a.no_nudge else nudge(n))
 
 
 def cmd_unread(a) -> None:
@@ -277,12 +277,14 @@ def main(argv: list[str] | None = None) -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("post")
     p.add_argument("--to", required=True)
+    p.add_argument("--no-nudge", action="store_true", help="leave delivery to hooks and `unread`")
     p.add_argument("--kind", choices=KINDS, default="info")
     p.add_argument("--subject", required=True)
     p.add_argument("body", nargs="?")
     p = sub.add_parser("reply")
     p.add_argument("thread")
     p.add_argument("--kind", choices=KINDS)
+    p.add_argument("--no-nudge", action="store_true")
     p.add_argument("body", nargs="?")
     p = sub.add_parser("unread")
     p.add_argument("--peek", action="store_true", help="do not mark as read")

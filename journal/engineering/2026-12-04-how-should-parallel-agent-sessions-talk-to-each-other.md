@@ -51,4 +51,13 @@ Considered and not taken: an MCP mail server (more moving parts for a dozen sess
 - six pane states for the nudge.
 
 Live: a nudge typed into a throwaway tmux session, an absent session reported as such, and the owner not nudged.
-Sessions get the hooks when they next start; until then the nudge reaches them.
+
+**The hooks load while a session is running.** A message posted with `--no-nudge` came into this session's context
+straight after the tool call that posted it, with no restart. An earlier test seemed to show the hook dead: it was a
+race with the sender's own nudge, which the prompt hook delivered first. Sessions in this repo therefore have the
+hooks already. Sessions in mini_trainer (`mt`, `nemo`) need the same three hooks in
+`~/codes/mini_trainer/.claude/settings.local.json` (gitignored), with the absolute path to `board.py`. Until then
+only the nudge reaches them.
+
+A trap found on the way: running `board.py hook ...` by hand as another session marks that session's messages read.
+A hook call is a delivery, not a dry run.

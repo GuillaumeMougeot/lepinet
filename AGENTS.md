@@ -60,6 +60,12 @@ Then, by task:
 | understand a decision | `journal/README.md` — index by kind, chronological by open date |
 | cluster work | `ucloud/README.md` |
 
+**Skills: procedures loaded when their event comes.** Each is `.agents/skills/NAME/SKILL.md`, and
+Claude Code finds them through `.claude/skills/`. Another agent reads the file when the event comes:
+`ucloud-submit` (any UCloud job), `record-result` (a run ends or a question is answered or opened),
+`commit-shared-tree` (asked to commit), `report-to-supervisor` (a side session's finding or
+question), `paper-piece` (anything for the papers), `refresh-agents-md` (this file's refresh).
+
 **Read a journal entry top-down and stop early.** The Status line holds the verdict, `## Answer` the
 findings, and `## Contents` (entries over 40 KB) lets you jump to one section.
 
@@ -206,11 +212,8 @@ The current session layout is in `PLAN.md` section 7; these rules hold whatever 
 
 - **Several agent sessions share this working tree on `main`.** The supervisor commits; other
   sessions commit nothing unless the owner asks. Other sessions' uncommitted edits are normal: never
-  revert or stage them. When asked to commit, commit only your own files and hunks: stage HEAD plus
-  your lines (`git hash-object -w`, then `git update-index --cacheinfo`), and read `git show :FILE`
-  around every insertion. On 2026-11-15 a hunk-filtered `git apply --unidiff-zero` put a PLAN row
-  under the wrong heading, and doc health passed it. An earlier "commit and push" does not cover
-  later work.
+  revert or stage them. When asked to commit, use skill `commit-shared-tree`. An earlier "commit
+  and push" does not cover later work.
 - **Sessions talk through the agent board**, `.agents/board.py`. It works for any tool or account;
   its docstring has the usage.
   - A session's name is its tmux session name.
@@ -220,13 +223,9 @@ The current session layout is in `PLAN.md` section 7; these rules hold whatever 
   - Questions for the owner go `--to owner --kind decision`, never into another agent's open
     dialog. An Enter there answers for the owner (2026-11-19).
   - Do not type into other panes with raw `tmux send-keys`: the nudge checks the pane first.
-- **Every side-session finding goes to the supervisor** (owner, 2026-11-15), in one message:
-  - a self-contained first sentence;
-  - the numbers, the files touched and the commit hashes;
-  - whether it is information or an owner request.
-
-  Point to the repo rather than paste: the finding itself belongs in RESULTS or the journal. Paper
-  pieces are the supervisor's to write: send it the claim, numbers, method, limits and files.
+- **Every side-session finding goes to the supervisor** (owner, 2026-11-15), as a pointer to its
+  RESULTS row or journal entry: skill `report-to-supervisor`. Paper pieces are the supervisor's to
+  write (skill `paper-piece`).
 - **mini_trainer** (`~/codes/mini_trainer`, Asger Svenning's): training runs there since 2026-11-03,
   on `feature/lepinet-integration`, under that repo's `AGENTS.md`; mt may push that branch (owner,
   2026-12-04). Never switch a branch another session uses. Other pushes, PRs, merges need the owner.
@@ -331,16 +330,12 @@ costs almost nothing, because you already hold the context that makes the edit c
 it only in your tool's private memory (section 2).
 
 **Periodic:** when the project changes shape, when the doc-health check says this file is 30 days
-behind the journal, or when the owner asks to "refresh AGENTS.md":
-1. Read `PLAN.md`, `journal/README.md` and `RESULTS.md` section 1, plus the body of any entry whose
-   status changes a rule.
-2. Reconcile sections 1, 3, 4 and 5 against them.
-3. Delete what is superseded. This is the step that gets skipped, and it matters most.
-4. Move the date below and run the doc-health check.
+behind the journal, or when the owner asks to "refresh AGENTS.md": skill `refresh-agents-md`. Its
+step that gets skipped, and matters most, is deleting what is superseded.
 
 **What does not belong here:** current results (`RESULTS.md`), the current plan or session layout
-(`PLAN.md`), anything a reader could get from the code, or anything specific to one agent tool
-(`CLAUDE.md` for Claude Code).
+(`PLAN.md`), a procedure (a skill), anything a reader could get from the code, or anything
+specific to one agent tool (`CLAUDE.md` for Claude Code).
 
 ---
 

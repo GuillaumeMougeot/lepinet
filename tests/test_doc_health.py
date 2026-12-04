@@ -290,9 +290,35 @@ def check_budgets(fail):
                      f"`python tests/test_doc_health.py --contents {p.relative_to(ROOT)}`.")
 
 
+def check_skills(fail):
+    """Every skill in `.agents/skills/` is well formed, reachable by Claude Code and listed in AGENTS.md.
+
+    A skill nobody can find is a procedure that will be re-derived: the frontmatter's `description`
+    is what makes a tool load it, the `.claude/skills/` link is how Claude Code sees it, and the
+    mention in AGENTS.md is how any other agent does.
+    """
+    manual = (ROOT / "AGENTS.md").read_text() if (ROOT / "AGENTS.md").exists() else ""
+    for d in sorted((ROOT / ".agents" / "skills").glob("*/")):
+        f = d / "SKILL.md"
+        if not f.exists():
+            fail(f".agents/skills/{d.name}: no SKILL.md.")
+            continue
+        head = f.read_text().split("---")
+        meta = dict(re.findall(r"^(name|description):\s*(.+)$", head[1] if len(head) > 2 else "", re.M))
+        if meta.get("name") != d.name:
+            fail(f".agents/skills/{d.name}/SKILL.md: frontmatter 'name' must be {d.name!r}.")
+        if len(meta.get("description", "")) < 40:
+            fail(f".agents/skills/{d.name}/SKILL.md: frontmatter needs a 'description' saying when to use it.")
+        link = ROOT / ".claude" / "skills" / d.name
+        if not (link / "SKILL.md").exists():
+            fail(f".claude/skills/{d.name}: missing; `ln -s ../../.agents/skills/{d.name} .claude/skills/`.")
+        if f"`{d.name}`" not in manual:
+            fail(f"AGENTS.md does not list skill `{d.name}` (section 2).")
+
+
 CHECKS = [check_journal_naming, check_kind_and_status, check_index_complete,
           check_links, check_docs_site_links, check_no_emoji, check_plan_is_current, check_math_renders,
-          check_budgets, check_manual_is_reconciled]
+          check_budgets, check_manual_is_reconciled, check_skills]
 
 
 def run() -> list[str]:
