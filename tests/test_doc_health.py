@@ -1,7 +1,7 @@
 """Machine-checked documentation hygiene — so drift is *detected*, not remembered.
 
 This repository carries an unusual amount of prose: a journal, a paper draft, the README, the
-results registry, the docs pages. That is deliberate (see `CLAUDE.md`), but prose rots silently —
+results registry, the docs pages. That is deliberate (see `AGENTS.md`), but prose rots silently —
 a renamed file breaks twenty links, a finished run leaves `PLAN.md` describing a world that no
 longer exists, a new journal entry never reaches the index.
 
@@ -10,6 +10,7 @@ accident and confirmed by a machine; anything requiring judgement is deliberatel
 
     python tests/test_doc_health.py           # report, exit 1 on failure
     python tests/test_doc_health.py --quiet   # silent unless something is wrong
+    python tests/test_doc_health.py --contents journal/ENTRY.md   # '## Contents' for a big entry
     pytest -q tests/test_doc_health.py        # the same checks as a test; CI runs this
 
 Lived in `dev/060_doc_health.py` until 2026-10-02. It is long-term repository tooling, not an
@@ -32,13 +33,13 @@ PLAN = ROOT / "PLAN.md"
 
 #: Files in journal/ that are living documents: no date, kept current, never frozen.
 LIVING = {"README.md"}
-#: The four kinds an archival entry may declare. See CLAUDE.md for what each means.
+#: The four kinds an archival entry may declare. See AGENTS.md for what each means.
 KINDS = {"research", "subproject", "infrastructure", "incident", "living"}
 DATED = re.compile(r"^(\d{4})-(\d{2})-(\d{2})-.+\.md$")
 
 #: Docs a newcomer or reviewer reads. The owner asked for no emoji in these; the journal is
 #: historical record and is left alone.
-STRUCTURAL = ["README.md", "PLAN.md", "RESULTS.md", "CLAUDE.md", "journal/README.md",
+STRUCTURAL = ["README.md", "PLAN.md", "RESULTS.md", "AGENTS.md", "CLAUDE.md", "journal/README.md",
               "paper/DRAFT.md"]
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U00002B00-\U00002BFF️]")
 
@@ -49,8 +50,10 @@ SKIP = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_
 
 def md_files() -> list[Path]:
     # `archive` is skipped only at the top level: journal/engineering/ holds live, linked entries.
+    # `.agents/local` is machine-local and gitignored (the agents' shared memory): not documentation.
     return [p for p in ROOT.rglob("*.md")
             if p.relative_to(ROOT).parts[0] != "archive"
+            and p.relative_to(ROOT).parts[:2] != (".agents", "local")
             and not any(part in SKIP - {"archive"} for part in p.relative_to(ROOT).parts)]
 
 
@@ -63,7 +66,7 @@ def journal_entries() -> tuple[list[Path], list[Path]]:
 
 # --------------------------------------------------------------------------- checks
 # Each check appends human-readable failures. A check that cannot fail mechanically does not
-# belong here -- judgement lives in CLAUDE.md, not in an assertion.
+# belong here -- judgement lives in AGENTS.md, not in an assertion.
 
 def check_journal_naming(fail):
     _, archival = journal_entries()
@@ -157,6 +160,35 @@ def check_plan_is_current(fail):
              f"Work landed without the status board moving.")
 
 
+#: How far the agents' manual may lag the newest journal entry before a refresh is due.
+MANUAL_LAG_DAYS = 30
+
+
+def check_manual_is_reconciled(fail):
+    """`AGENTS.md` is reconciled against the journal from time to time (its section 7).
+
+    Its footer had said "reconciled through 2026-07-30" for four months while training moved to
+    another repository, two papers split off and a new model family arrived; none of it was in the
+    file every session reads first. This does not check the file is right, only that someone
+    re-read the journal against it recently enough.
+    """
+    p = ROOT / "AGENTS.md"
+    if not p.exists():
+        fail("AGENTS.md is missing -- it is every agent's operating manual.")
+        return
+    m = re.search(r"\*\*Reconciled:\*\*\s*(\d{4}-\d{2}-\d{2})", p.read_text())
+    if not m:
+        fail("AGENTS.md: no '**Reconciled:** YYYY-MM-DD' in its footer.")
+        return
+    done = date.fromisoformat(m.group(1))
+    _, archival = journal_entries()
+    newest = max((date(*map(int, DATED.match(q.name).groups()))
+                  for q in archival if DATED.match(q.name)), default=done)
+    if (newest - done).days > MANUAL_LAG_DAYS:
+        fail(f"AGENTS.md reconciled {done}, journal entries exist from {newest}: over "
+             f"{MANUAL_LAG_DAYS} days. Refresh it (its section 7).")
+
+
 def check_math_renders(fail):
     """LaTeX that a terminal shows fine and GitHub silently refuses to render.
 
@@ -201,8 +233,66 @@ def check_docs_site_links(fail):
                      f"rejects it. Use https://github.com/GuillaumeMougeot/lepinet/blob/main/...")
 
 
+#: Files an agent reads whole at the start of a session (AGENTS.md section 2), in characters.
+#: Searched files (RESULTS.md section 2, dev/README.md, journal bodies) get no cap: a cap there
+#: would cut results, and an agent greps them instead. What grows past these belongs one layer
+#: down: a journal entry, a RESULTS row, the archive (2026-12-04: PLAN.md had reached 57 KB, one
+#: table cell 14,873 characters, and every session paid ~15 k tokens to read run histories).
+BUDGETS = {"AGENTS.md": 24_000, "CLAUDE.md": 3_000, "README.md": 8_000, "PLAN.md": 20_000}
+PLAN_LINE = 1_200
+RESULTS_S1 = 12_000
+#: The Kind/Status header block of a journal entry, up to its first blank line.
+STATUS_BLOCK = 1_000
+#: Past this size a journal entry must list its sections near the top, so a reader can jump.
+BIG_ENTRY, CONTENTS_WITHIN = 40_000, 100
+
+
+def contents_block(p: Path) -> str:
+    """The `## Contents` list for a journal entry: its second-level headings, in order."""
+    heads = [h for h in re.findall(r"^## (.+)$", p.read_text(), re.M)
+             if h.strip() not in ("Contents", "Answer", "Answer so far")]
+    return "## Contents\n\n" + "\n".join(f"- {h.strip()}" for h in heads) + "\n"
+
+
+def check_budgets(fail):
+    """The entry points stay small enough to read whole; history moves one layer down."""
+    for rel, cap in BUDGETS.items():
+        p = ROOT / rel
+        if p.exists() and len(p.read_text()) > cap:
+            fail(f"{rel}: {len(p.read_text()):,} characters, budget {cap:,}. Move history to the "
+                 f"journal entry or RESULTS row it belongs to.")
+    if PLAN.exists():
+        for n, line in enumerate(PLAN.read_text().split("\n"), 1):
+            if len(line) > PLAN_LINE:
+                fail(f"PLAN.md:{n}: line of {len(line):,} characters, budget {PLAN_LINE:,}. A row is "
+                     f"what, state, next and a link; the story goes in the journal.")
+    results = ROOT / "RESULTS.md"
+    if results.exists():
+        s1 = results.read_text().split("\n## 2.")[0]
+        if len(s1) > RESULTS_S1:
+            fail(f"RESULTS.md section 1: {len(s1):,} characters, budget {RESULTS_S1:,}. One line "
+                 f"per finding; the detail is in the row it cites.")
+    _, archival = journal_entries()
+    for p in archival:
+        text = p.read_text()
+        i = text.find("**Status:**")
+        if i >= 0:
+            block = text[text.rfind("\n\n", 0, i) + 1:].lstrip("\n").split("\n\n")[0]
+            if len(block) > STATUS_BLOCK:
+                fail(f"{p.relative_to(ROOT)}: status block of {len(block):,} characters, budget "
+                     f"{STATUS_BLOCK:,}. Keep the verdict there; put the findings under "
+                     f"'## Answer' (or '## Answer so far') right below.")
+        if len(text) > BIG_ENTRY:
+            head = text.split("\n")[:CONTENTS_WITHIN]
+            if "## Contents" not in head:
+                fail(f"{p.relative_to(ROOT)}: {len(text):,} characters and no '## Contents' in its "
+                     f"first {CONTENTS_WITHIN} lines. Paste the output of "
+                     f"`python tests/test_doc_health.py --contents {p.relative_to(ROOT)}`.")
+
+
 CHECKS = [check_journal_naming, check_kind_and_status, check_index_complete,
-          check_links, check_docs_site_links, check_no_emoji, check_plan_is_current, check_math_renders]
+          check_links, check_docs_site_links, check_no_emoji, check_plan_is_current, check_math_renders,
+          check_budgets, check_manual_is_reconciled]
 
 
 def run() -> list[str]:
@@ -220,7 +310,11 @@ def test_docs_are_healthy():
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--contents", metavar="ENTRY", help="print the '## Contents' block for a journal entry")
     a = ap.parse_args()
+    if a.contents:
+        print(contents_block(ROOT / a.contents))
+        return
     failures = run()
     if failures:
         print(f"doc health: {len(failures)} problem(s)\n")

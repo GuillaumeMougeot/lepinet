@@ -3,6 +3,18 @@
 **Kind:** research · **Status:** OPEN (2026-11-20). The question behind paper B's new story (owner, 2026-11-20); claims,
 evidence so far, the work still missing, and predictions written before any of it runs.
 
+## Contents
+
+- The question, in the owner's words
+- The claims, and where each stands
+- Work, in order
+- The specialisation candidates (supervisor, 2026-11-20)
+- Predictions (supervisor, 2026-11-20, before any result)
+- C3: AMI broad taxa (MCC24)
+- Log
+- C2: BioCLIP-2's suite, sources and sizes (benchmarks agent, 2026-11-20)
+- C2: scores on BioCLIP-2's suite (lepinet-2a, opened 2026-11-20)
+
 ## The question, in the owner's words
 
 "One model to rule them all. A very good frozen trunk combined with a set of very good specialization techniques to

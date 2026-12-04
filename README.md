@@ -30,7 +30,7 @@ answers most often), [`lepinet-dinov3-convnextl`](https://huggingface.co/gmougeo
 | **to run or change code** | [`docs/user-guide.md`](docs/user-guide.md), [`docs/developer-guide.md`](docs/developer-guide.md), [`docs/design-decisions.md`](docs/design-decisions.md) |
 | **look up** | [`docs/concepts.md`](docs/concepts.md) (vocabulary), [`journal/README.md`](journal/README.md) (every question) |
 
-[`CLAUDE.md`](CLAUDE.md) is the AI agent's operating manual; humans can skip it.
+[`AGENTS.md`](AGENTS.md) is the operating manual for coding agents (any tool; [`CLAUDE.md`](CLAUDE.md) adds Claude Code specifics); humans can skip it.
 
 ## 3. The map
 
@@ -42,7 +42,8 @@ answers most often), [`lepinet-dinov3-convnextl`](https://huggingface.co/gmougeo
 | **TreeOfLife** | the 70 M-image download for W1-W3 | `dev/082`, `dev/084`, `dev/085`, `dev/087` | running |
 
 `archive/` holds what is no longer used; `journal/engineering/` holds side projects, cluster work and
-incidents.
+incidents; `.agents/` holds the coding agents' tools (the agent board, the memory cap) and, in
+`.agents/local/` (gitignored), their machine-local memory and board.
 
 ## 4. The models to compare against
 

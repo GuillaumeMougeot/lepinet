@@ -8,6 +8,26 @@ does the work on branch `feature/lepinet-integration` in the worktree
 `~/codes/mini_trainer/.worktrees/lepinet-integration`; its technical notes go to
 `.agents/notes/2026-11-03-lepinet-integration.md` there.
 
+## Contents
+
+- The decision (owner, 2026-11-03)
+- What moves, and what does not
+- Parity protocol
+- Phase 0: what the audit found (2026-11-03)
+- Phase 3: the recipe, settled by measurement
+- Nemo on the reconciled trap export (VN, 2026-11-03)
+- V0: lepinet's recipe on mini_trainer's class set
+- V2T: speed on the same staged data (2026-11-04)
+- V2: the parity gate at full scale (2026-11-04)
+- The labels mix species (2026-11-04)
+- Pl@ntNet-300K on UCloud (2026-11-04)
+- The B0 grid against lepinet's B0 (2026-11-05)
+- The V2-S grid, cross-entropy against EMLA, and the real labels (2026-11-05)
+- Phases 4-6
+- Side finding (2026-11-03): at 20 M the optimiser was AdamW
+- Decisions (owner, 2026-11-03)
+- Log
+
 ## The decision (owner, 2026-11-03)
 
 One training code base: mini_trainer (MT), because Asger has time to maintain it. lepinet's recipe,

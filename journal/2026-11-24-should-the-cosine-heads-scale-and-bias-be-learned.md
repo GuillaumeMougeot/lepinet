@@ -1,6 +1,30 @@
 # Should the cosine head's per-class scale and bias be learned or frozen?
 
-**Kind:** research · **Status:** RESOLVED (2026-11-26, by J4: [[2026-11-26-can-one-model-have-a-clean-embedding-and-the-learned-heads-f1]]): learned, without the leaky ReLU before the normalisation. The geometry costs below were the learned scale together with the ReLU: without it the learned head (J4b) gains 0.7 points of species F1, its rows become prototypes (+0.70) and most of its embedding gap to the frozen head closes. History: J1 scored (seed 42). Frozen loses 2.7 points of test-fold species F1 (6.5 in species under 100 images); bias only recovers nothing. The learned head wrecks the embedding for open set (maximum cosine to a head row 0.54 against 0.78, 1-NN -3.4; class means of training images 0.86 against 0.90, the best score on the frozen head), while the best logit score is equal (about 0.90). The learned scale causes both effects; the bias is inert. J2 scored (2026-11-26): with sqrt oversampling the frozen head is still 1.6 points below the learned head (1.5 calibrated; tail 2.1), and one learned global scale (s = 8.9) recovers only part of that (-1.0 zero, -0.7 calibrated) and points away from its images too (cosine -0.25), so the geometry follows the size of the scale, not its being per class; the global scale has the worst open-set scores and the best calibration. The decision rule falls on its 1-point line. J3 scored (2026-11-26): on the frozen head's trunk a learned scale and bias recover 2 % of the gap, a whole retrained head 28 % (its rows drift toward anti-prototypes), so the learned head's lead is in the trunk it trains, not in its decision rule; supervisor recommended the learned head (tol-full's), then, after J4, the learned head without the ReLU; owner decides the bundle's head.
+**Kind:** research · **Status:** RESOLVED (2026-11-26, by J4: [[2026-11-26-can-one-model-have-a-clean-embedding-and-the-learned-heads-f1]]): learned, without the leaky ReLU before the normalisation. The geometry costs below were the learned scale together with the ReLU: without it the learned head (J4b) gains 0.7 points of species F1, its rows become prototypes (+0.70) and most of its embedding gap to the frozen head closes.
+
+## Answer
+
+History: J1 scored (seed 42). Frozen loses 2.7 points of test-fold species F1 (6.5 in species under 100 images); bias only recovers nothing. The learned head wrecks the embedding for open set (maximum cosine to a head row 0.54 against 0.78, 1-NN -3.4; class means of training images 0.86 against 0.90, the best score on the frozen head), while the best logit score is equal (about 0.90). The learned scale causes both effects; the bias is inert. J2 scored (2026-11-26): with sqrt oversampling the frozen head is still 1.6 points below the learned head (1.5 calibrated; tail 2.1), and one learned global scale (s = 8.9) recovers only part of that (-1.0 zero, -0.7 calibrated) and points away from its images too (cosine -0.25), so the geometry follows the size of the scale, not its being per class; the global scale has the worst open-set scores and the best calibration. The decision rule falls on its 1-point line. J3 scored (2026-11-26): on the frozen head's trunk a learned scale and bias recover 2 % of the gap, a whole retrained head 28 % (its rows drift toward anti-prototypes), so the learned head's lead is in the trunk it trains, not in its decision rule; supervisor recommended the learned head (tol-full's), then, after J4, the learned head without the ReLU; owner decides the bundle's head.
+
+## Contents
+
+- The question, in plain words
+- The test (J1)
+- Predictions (before any number)
+- An observation before J1 (mt, 2026-11-24, on the cfsh control's weights, learned head)
+- Decision rule
+- Result (mt, 2026-11-25; seed 42; `plans/j1/README.md` in the campaign, `/data/au761367/lepinet/j1/`)
+- Predictions scored
+- Answer to the owner's question
+- Decision rule applied
+- The scale as a hyperparameter (owner's questions, 2026-11-25)
+- Class means (supervisor, `dev/119`, 2026-11-25, CPU)
+- The owner's reply, and what J1 already says about it (2026-11-25)
+- J2, as decided (owner, 2026-11-25): one learned global scale, before the bundle
+- J2 result (scored 2026-11-26)
+- Which model has the best embedding space? (owner, 2026-11-26)
+- J3 result (scored 2026-11-26)
+- Did the leaky ReLU handicap the embedding? (owner's question, 2026-11-26)
 
 ## The question, in plain words
 

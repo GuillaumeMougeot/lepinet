@@ -1,7 +1,12 @@
 # Beyond scaling what works: what would make a better biodiversity classifier and backbone?
 
-**Kind:** research · **Status:** OPEN (2026-11-13; first steps run 2026-11-15, section 7, which
-corrects this paragraph: against the regional list the pipeline already ships, the estimated prior
+**Kind:** research · **Status:** OPEN (2026-11-13): findings so far, with sections 7-9, Z16 and Z23, under
+Answer so far below.
+
+## Answer so far
+
+First steps run 2026-11-15, section 7, which
+corrects the next paragraph: against the regional list the pipeline already ships, the estimated prior
 adds +4.6 accuracy to Nemo and nothing to Otto; self-training's gain over the list is +6.5 to +8.0
 accuracy, not +15 to +17; the observer split re-ranks no model; marginal supervision makes
 congeners neighbours on every backbone. Section 8, same day, on whether self-training repairs the
@@ -13,7 +18,9 @@ BioCLIP-2 on Rare Species, on taxa only BioCLIP-2 has seen and on moths; its Lep
 the specialist mainly through the label space, resolution and confidence, not sight. Z16, the control for Otto: with the same prior on both, OT3's pseudo-labels are worth 1 to 3
 calibrated probe points and no accuracy. Z23, the frozen ToL trunk with a moth head (TL8): the same
 labels give that head exactly what they gave OT3, and an estimated prior harms any trap-trained
-head). A review of the project for new scientific
+head.
+
+A review of the project for new scientific
 routes, with six CPU checks run the same day on saved predictions and logits. Short version: under
 shift the models mostly fail by **leaving the local fauna** (87 % of trap errors name a species that
 occurs at no trap). That is a prior the model carries in its weights, and it can be estimated from
@@ -22,6 +29,21 @@ labels**. Also: 68 % of the test fold comes from an observer who photographed th
 training; N2's unseen trap species was a duplicated class; and the one shipped model trained with
 marginal supervision has a taxonomic prototype geometry (nearest prototype a congener for 84 % of
 species against 17-23 % for the two without; confounded with backbone). Six routes follow.
+
+## Contents
+
+- Why this entry
+- Predictions for the CPU checks (written 2026-11-13, before each ran)
+- 1. What the checks found
+- 2. One reading of the results: three priors live in the weights
+- 3. Routes
+- 4. Order of work I would propose
+- 5. What this touches in existing claims (for the owner)
+- 6. Limits and mistakes
+- 7. First steps (opened 2026-11-15, at the owner's request)
+- 8. Does self-training repair the images or the label prior? (opened 2026-11-15, owner's question)
+- 9. The first Tree of Life model: what to compare it with (opened 2026-11-17, owner's question)
+- Log
 
 ## Why this entry
 

@@ -13,6 +13,21 @@ options; the earlier revisions are kept as the record of how the design moved.
 > download) and **W2** (our objective trained on ToL), D3 -> **W3** (training on the whole tree).*
 
 
+## Contents
+
+- Why ask it
+- The design: separate breadth from volume
+- What is measured, and on what
+- Two contamination traps, both of which would make the answer look better than it is
+- Label hygiene
+- Predictions (committed)
+- Cost, and order of work
+- Open questions this does not settle
+- Revision (2026-10-01): arm E first, an order level, and a storage confound
+- Second revision (2026-10-01, owner): all taxa first; the resolution confound, stated properly
+- Third revision (2026-10-01, owner): a plain ToL training, every level
+- Fourth revision (2026-11-16, owner): the run plan
+
 ## Why ask it
 
 BioCLIP-2 already hints at a yes, and could not answer it. Trained on all of TreeOfLife-200M and

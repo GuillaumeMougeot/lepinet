@@ -15,7 +15,7 @@ jobs:
           python-version: "3.12"
       - run: pip install ruff
       - run: ruff check src/lepinet tests
-      # Documentation is load-bearing here (see CLAUDE.md): a broken link or a stale status
+      # Documentation is load-bearing here (see AGENTS.md): a broken link or a stale status
       # board fails the build like a broken import. Pure stdlib, so it runs in the lint job.
       - run: python tests/test_doc_health.py
 

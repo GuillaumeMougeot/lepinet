@@ -7,7 +7,9 @@ measured on held-out trap nights with the published models, **B8 names the speci
 77.2 %** (numbers corrected 2026-10-07, see the last section). Neither dominates, and
 uncalibrated B8 answers almost everything at genus and "wins" at 87.1 %. O1's "P5 is 17 pt more
 deployable, because of calibration" does not survive; the paper's §4.6a and P5-first recommendation
-need rewriting. Original framing: O1 found B8 and P5 tied on probe macro-F1
+need rewriting.
+
+Original framing: O1 found B8 and P5 tied on probe macro-F1
 and 17.3 pt apart on useful-answer rate under a 95 %-precision back-off policy, and the paper
 (§4.6a, contribution list) attributes the gap to "confidence calibration, not discriminative power".
 Two things found while building the paper's figures put that in doubt.

@@ -254,7 +254,7 @@ def relabel(a):
     """Seven ToL ranks -> lepinet's species, genus, family; predictions to legacy keys. known_label is recomputed
     against lepinet's vocabulary (12,041 species and their genera and families), as for every lepinet model:
     score.py drops known_label 0 rows, so a label the ToL model cannot name must stay in and count wrong
-    (CLAUDE.md: never filter the test fold). The share it can name is printed. mt's stale `correct` and
+    (AGENTS.md: never filter the test fold). The share it can name is printed. mt's stale `correct` and
     `prediction_made` columns are dropped."""
     sp, maps = _maps()
     voc = pd.read_csv(OUT / "map_species.csv", dtype={"speciesKey": str, "genusKey": str, "familyKey": str})
