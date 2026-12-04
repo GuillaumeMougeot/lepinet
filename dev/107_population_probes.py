@@ -822,7 +822,7 @@ def _group_logsumexp(x: np.ndarray, inv: np.ndarray, n: int) -> np.ndarray:
 
 def _campaign_score(folder: str, views: list[str], w: np.ndarray, dest: Path, probe_rows: np.ndarray,
                     crops: list, keys: np.ndarray, truth: np.ndarray, genus_of: np.ndarray,
-                    family_of: np.ndarray, extra_sets: dict | None = None) -> dict:
+                    family_of: np.ndarray, extra_sets: dict | None = None, alt: tuple | None = None) -> dict:
     """The campaign's score.py for one rule, on the probe crops: w multiplies the species posteriors
     (species with w = 0 are dropped, as a list does), genus and family are logsumexp over the kept
     species, confidence is the top-1 softmax. Then flemming.py score on probe and probe-HO (species
@@ -830,6 +830,10 @@ def _campaign_score(folder: str, views: list[str], w: np.ndarray, dest: Path, pr
     import subprocess
     sel = np.flatnonzero(w > 0)
     logw = np.log(w[sel] / w[sel].max()).astype(np.float32)
+    if alt is not None:   # (rows of probe_rows that take the second prior, the second prior), same support as w
+        alt_rows, w2 = alt
+        assert np.array_equal(np.flatnonzero(w2 > 0), sel)
+        logw2, alt_ids = np.log(w2[sel] / w2[sel].max()).astype(np.float32), set(np.asarray(alt_rows).tolist())
     g_codes, g_inv = np.unique(genus_of[sel], return_inverse=True)
     fam_of_genus = pd.Series(family_of[sel], index=genus_of[sel]).groupby(level=0).first().loc[g_codes].to_numpy()
     f_codes, f_inv = np.unique(fam_of_genus, return_inverse=True)
@@ -842,6 +846,9 @@ def _campaign_score(folder: str, views: list[str], w: np.ndarray, dest: Path, pr
         for z in zs:
             leaf += np.asarray(z[ids], dtype=np.float32) / np.float32(len(zs))
         sp = leaf[:, sel] + logw
+        if alt is not None:
+            m2 = np.fromiter((i in alt_ids for i in ids), bool, len(ids))
+            sp[m2] += logw2 - logw
         ge = _group_logsumexp(sp, g_inv, len(g_codes))
         fa = _group_logsumexp(ge, f_inv, len(f_codes))
         for lvl, (x, labels) in enumerate(((sp, keys[sel]), (ge, g_codes), (fa, f_codes))):
@@ -1442,12 +1449,88 @@ def geometry(args) -> None:
     res.to_csv(OUT / "z3_geometry.csv", index=False)
 
 
+def unseen(args) -> None:
+    """Z25 (owner, 2026-12-03): Flemming's crops that no model trained on, on the species every model and the regional
+    list can name; ToL v2 against the specialists under the prior rules. Unseen = probe (15,200) and 'unused' (5,475:
+    the held-out species' crops from the adapt nights, kept out of every self-training pool; OT3 trained on adapt crops
+    only). Rules: nothing; the north_europe list; list and EM with the prior estimated on the other nights' crops (out
+    of sample: probe crops from the adapt nights' crops, unused crops from the probe nights'); list and EM from every
+    crop (the evaluation nights included, unlabelled). Scored by the campaign's
+    flemming.py (species macro-F1 at zero threshold and calibrated by (trap, night)) on sets written here, plus top-1.
+    --folders name=folder=views,... (folder under the logits root, or absolute)."""
+    ne = set(open(NE_LIST).read().split())
+    n2i = pd.read_csv(ROOT / "data/flemming/name2id.csv").astype(
+        {k: str for k in ("speciesKey", "genusKey", "familyKey")}).set_index("verbatimScientificName")
+    items = [it.split("=") for it in args.folders.split(",")]
+    keysets = [set(json.load(open(LOGITS / f / "keys.json"))) for _, f, _ in items]
+    g = pd.read_parquet(GROUPS, columns=["image_path", "split", "species_heldout"])
+    g["species"] = n2i.loc[g.image_path.str.split("/").str[0], "speciesKey"].to_numpy()
+    labelled = set(g.species)
+    shared = labelled & ne & set.intersection(*keysets)
+    ev_m = g.split.isin(["probe", "unused"])
+    defs = {"unseen": ev_m, "unseen_shared": ev_m & g.species.isin(shared),
+            "unseen_heldout_shared": ev_m & g.species_heldout & g.species.isin(shared)}
+    print(f"label species {len(labelled)}; nameable by every model and on the list {len(shared)}; crops "
+          + ", ".join(f"{k} {int(m.sum()):,}" for k, m in defs.items()), flush=True)
+    (OUT / "z25" / "sets").mkdir(parents=True, exist_ok=True)
+    sets, members = {}, {}
+    for k, m in defs.items():
+        sets[k] = OUT / "z25" / "sets" / f"{k}.parquet"
+        g.loc[m, ["image_path"]].to_parquet(sets[k])
+        members[k] = set(g.image_path[m])
+    rows = []
+    for name, folder, vname in items:
+        views = TTA3BM if vname == "tta3bm" else ["r0"]
+        keys, crops, meta, _, _, tax = _trap_setup(folder)
+        genus_of, family_of = tax.loc[keys, "genusKey"].to_numpy(), tax.loc[keys, "familyKey"].to_numpy()
+        truth = n2i.loc[[c.split("/")[0] for c in crops], ["speciesKey", "genusKey", "familyKey"]].to_numpy()
+        split = meta.split.to_numpy()
+        ev = np.flatnonzero(np.isin(split, ["probe", "unused"]))
+        in_set = {k: np.isin(np.asarray(crops, dtype=object)[ev], list(s)) for k, s in members.items()}
+        p = posteriors(folder, views, np.arange(len(crops)))
+        in_list = np.isin(keys, list(ne)).astype(float)
+        # Out of sample by night: a probe crop takes the prior of the adapt nights' crops (adapt and unused), an unused
+        # crop (adapt nights) the prior of the probe nights' crops. Not the adapt split alone: it was built without the
+        # held-out species, so its prior would erase them (first run, 2026-12-03).
+        probe_n, adaptn = np.flatnonzero(split == "probe"), np.flatnonzero(split != "probe")
+        rules = {"nothing": np.ones(len(keys)), "list": in_list,
+                 "list and EM, other nights": em_prior(p[adaptn], eps=0.01) * in_list,
+                 "list and EM, every crop": em_prior(p, eps=0.01) * in_list}
+        unused_ev = ev[split[ev] == "unused"]
+        alt = {"list and EM, other nights": (unused_ev, em_prior(p[probe_n], eps=0.01) * in_list)}
+        if args.rules:
+            rules = {k: v for k, v in rules.items() if k in args.rules.split(";")}
+        pred = {}
+        for r, w in rules.items():
+            pred[r] = keys[top1(p[ev], w)]
+            if r in alt:
+                m = np.isin(ev, alt[r][0])
+                pred[r][m] = keys[top1(p[ev[m]], alt[r][1])]
+        del p
+        y = truth[ev, 0]
+        for rule, w in rules.items():
+            sc = _campaign_score(folder, views, w, OUT / "z25" / f"{name}_{vname}" / rule.replace(" ", "_").replace(",", ""),
+                                 ev, crops, keys, truth, genus_of, family_of, extra_sets=sets, alt=alt.get(rule))
+            agree = (sc.pop("_pred").loc[ev].to_numpy() == pred[rule]).mean()
+            assert agree > 0.999, (name, rule, agree)
+            row = {"model": name, "views": vname, "rule": rule, **sc}
+            for k, m in in_set.items():
+                row[f"{k}, top-1"] = float((pred[rule][m] == y[m]).mean())
+            rows.append(row)
+            print(f"  {name:6s} {vname:6s} {rule:26s} " + "  ".join(
+                f"{k}: cal {row[f'{k}, calibrated']:.4f} zero {row[f'{k}, zero']:.4f} top-1 {row[f'{k}, top-1']:.4f}"
+                for k in defs), flush=True)
+    res = pd.DataFrame(rows)
+    res.to_csv(OUT / f"{args.out}.csv", index=False)
+    print("written", OUT / f"{args.out}.csv")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for fn in (observer, prior, ghosts, presence, siteprior, geometry, siteprior2, siteprior3, observers, congeners, severity,
                calibrated, discrimination, invariance, overlap, newsite, tolgap,
-               frozen_index, frozen, confidence, cropsize):
+               frozen_index, frozen, confidence, cropsize, unseen):
         sp = sub.add_parser(fn.__name__)
         sp.set_defaults(fn=fn)
         if fn is siteprior2:
@@ -1455,9 +1538,10 @@ if __name__ == "__main__":
         if fn is siteprior3:
             sp.add_argument("--folders", required=True, help="name=folder,... under the logits root, or absolute")
             sp.add_argument("--out", default="z8_siteprior")
-        if fn in (calibrated, discrimination):
+        if fn in (calibrated, discrimination, unseen):
             sp.add_argument("--folders", required=True, help="name=folder=views,... (views: r0 or tta3bm)")
-            sp.add_argument("--out", default="z9_calibrated" if fn is calibrated else "z10_discrimination")
+            sp.add_argument("--out", default={calibrated: "z9_calibrated", discrimination: "z10_discrimination",
+                                              unseen: "z25_unseen"}[fn])
         if fn is newsite:
             sp.add_argument("--unadapted", required=True)
             sp.add_argument("--selftrained", required=True)
@@ -1465,7 +1549,7 @@ if __name__ == "__main__":
         if fn is overlap:
             sp.add_argument("--pairs", required=True, help="name=unadapted folder=self-trained folder;...")
             sp.add_argument("--out", default="z13_overlap")
-        if fn is calibrated:
+        if fn in (calibrated, unseen):
             sp.add_argument("--rules", default="", help="subset of the rules, separated by ';'")
         if fn is discrimination:
             sp.add_argument("--common", action="store_true", help="only species that every folder's model can name")

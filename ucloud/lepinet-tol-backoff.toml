@@ -1,0 +1,28 @@
+# ToL v2 back-off rows (owner 2026-12-02): per-rank top-3 taxa and probabilities from stored embeddings (dev/126, float32,
+# TF32 off) for tol256 val and test (mt's dump, mounted read-only) and the 10,994,003 labelled AMI ERDA crops. GPU matrix
+# work only, about 1 h; cap 3 h. Reads no ERDA images. Writes /work/ami_erda/out_backoff only.
+name = "lepinet-tol-backoff"
+replicas = 1
+[application]
+name = "pytorch-te"
+version = "26.05"
+[product]
+id = "gpu-nvidia-b200-1-gpu"
+category = "gpu-nvidia-b200"
+provider = "ucloud"
+[time_allocation]
+hours = 3
+[sync]
+local = "/data/au761367/benchmarks/ami_erda_job"
+remote = "/12347837/repos/ami_erda"
+[setup]
+script = "setup-ami.sh"
+run = "bash /work/ami_erda/run_backoff.sh"
+[[resources]]
+type = "file"
+path = "/12347837/repos/broad_taxa"
+read_only = true
+[[resources]]
+type = "file"
+path = "/12347837/repos/mini_trainer-campaign/tmp-runs/eval/tol_bundle_sp_tol256"
+read_only = true

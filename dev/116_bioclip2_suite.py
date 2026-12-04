@@ -7,6 +7,7 @@ clone sits in SUITE/_code and is never imported). The ToL model runs through its
 
     python dev/116_bioclip2_suite.py index                          # image lists -> data/bioclip2_suite/index/<set>.parquet
     python dev/116_bioclip2_suite.py embed --model bioclip2|tol [--sets a,b] [--threads 4] [--limit N]
+    python dev/116_bioclip2_suite.py all --model NAME --release R   # any other ToL release: every step, one command
     python dev/116_bioclip2_suite.py fewshot                        # species tasks 1/5-shot, PlantDoc 1-shot
     python dev/116_bioclip2_suite.py zeroshot                       # BioCLIP-2 text; ToL head marginals; coverage
     python dev/116_bioclip2_suite.py newt | awa2                    # the non-species probes
@@ -38,6 +39,7 @@ RARE = Path("/data/au761367/benchmarks/rare_species")
 OUT = ROOT / "data/bioclip2_suite"
 RELEASE = ROOT / "data/release_checks/release_tol"
 TOL_E1 = ROOT / "data/population_probes/tol_e1"     # TL1's Rare Species embeddings (both models), reused
+RELEASES_FILE = OUT / "releases.json"              # other ToL releases: name -> folder (registered by embed --release)
 TOL_META = Path("/data/datasets/tol256/metadata.parquet")
 SEED = 0                                            # BioCLIP-2's params.py default
 META = {"plankton": "PLK", "insects": "INS", "insects2": "INS_2", "plantnet": "PLT_NET", "fungi": "FNG",
@@ -52,6 +54,45 @@ PAPER = {"nabirds": (74.9, 82.4, 92.4), "plankton": (3.9, 32.0, 50.5), "insects"
          "fungi": (83.8, 70.3, 85.0), "plantvillage": (25.1, 67.6, 83.9), "medicinal_leaf": (57.8, 92.0, 98.4),
          "rare_species": (76.8, 59.5, 77.2)}
 PAPER_OTHER = {"fishnet": 39.8, "newt": 89.1, "awa2": 69.5, "herbarium19": 48.6, "plantdoc": 40.4}
+
+
+def releases() -> dict[str, Path]:
+    """ToL-type models: tol_full ("tol", TL1's stored Rare Species embeddings) and every release registered with
+    `embed --model NAME --release R` (its own Rare Species pass)."""
+    extra = json.loads(RELEASES_FILE.read_text()) if RELEASES_FILE.exists() else {}
+    return {"tol": RELEASE, **{k: Path(v) for k, v in extra.items()}}
+
+
+def tol_models() -> list[str]:
+    return list(releases())
+
+
+# The pretrained backbones the ToL models start from, without any ToL training (trunk features only, read exactly as a
+# ToL release reads: largest centred square at 256, resampled in the graph to 224): each ToL model's gain is measured
+# against its own starting point. tol_full (v1) starts from the ConvNeXt-L, the ToL v2 bundle from the ViT-L/16.
+RAW = {"dinov3_vitl": "vit_large_patch16_dinov3.lvd1689m", "dinov3_cxl": "convnext_large.dinov3_lvd1689m"}
+
+
+def raw_models() -> list[str]:
+    return list(RAW)
+
+
+def _models_layers(with_bioclip: bool = True) -> list[tuple[str, list[str]]]:
+    """(model, layers) for every model the scoring steps loop over; a model's missing sets are skipped there."""
+    return ([("bioclip2", ["emb"])] if with_bioclip else []) + [(m, ["emb", "feat"]) for m in tol_models()] + \
+        [(m, ["feat"]) for m in raw_models()]
+
+
+def _rare_index() -> pd.DataFrame:
+    """Rare Species in BioCLIP-2's metadata order (as `_rare`), for models embedded here rather than in TL1."""
+    f = OUT / "index" / "rare_species.parquet"
+    if not f.exists():
+        meta = pd.read_csv(RARE / "metadata.csv")
+        side = pd.read_parquet(ROOT / "data/tol_eval/index_rare.parquet").set_index("rarespecies_id")
+        cls = list(dict.fromkeys(meta["sciName"]))
+        pd.DataFrame({"path": side.loc[meta["rarespecies_id"], "path"].to_numpy(),
+                      "cls_idx": meta["sciName"].map({c: i for i, c in enumerate(cls)}).to_numpy()}).to_parquet(f, index=False)
+    return pd.read_parquet(f)
 
 
 def nfc(s: str) -> str:
@@ -145,11 +186,12 @@ def index(a) -> None:
 
 
 # ------------------------------------------------------------------------------------------------- embed
-def _release_module():
+def _release_module(release: Path = RELEASE):
     import sys
-    if "tol_release_predict" in sys.modules:
-        return sys.modules["tol_release_predict"]
-    spec = importlib.util.spec_from_file_location("tol_release_predict", RELEASE / "predict.py")
+    name = "tol_release_predict" if release == RELEASE else f"tol_release_predict_{Path(release).name}"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, Path(release) / "predict.py")
     m = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = m   # its dataclass looks its module up while the module executes
     spec.loader.exec_module(m)
@@ -158,6 +200,28 @@ def _release_module():
 
 def _encoder(model: str, threads: int):
     """A function paths -> {name: array}. CPU only, `threads` intra-op threads."""
+    if model in RAW:
+        import os
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")   # the weights are in the local cache; no download, no token
+        import timm
+        import torch
+        import torch.nn.functional as F
+        torch.set_num_threads(threads)
+        net = timm.create_model(RAW[model], pretrained=True, num_classes=0).eval()
+        mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+        std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+        rel = _release_module()
+
+        def load(paths):
+            return np.stack([rel.read_square(p, 256) for p in paths])
+
+        def run(x):   # the release's Trunk.forward (predict.py), with the pretrained weights
+            with torch.inference_mode():
+                x = torch.from_numpy(x).float().div(255)
+                grid = F.affine_grid(torch.eye(2, 3).expand(len(x), 2, 3), [len(x), 3, 224, 224], align_corners=True)
+                x = F.grid_sample(x, grid, mode="bilinear", padding_mode="reflection", align_corners=True)
+                return {"feat": net((x - mean) / std).float().numpy()}
+        return load, run
     if model == "bioclip2":
         import open_clip
         import torch
@@ -177,14 +241,31 @@ def _encoder(model: str, threads: int):
             with torch.inference_mode():
                 return {"emb": net.encode_image(x).float().numpy()}
         return load, run
+    release = releases()[model]
+    rel = _release_module(release)
+    if not (release / "trunk.onnx").exists():   # e.g. dev/129's interpolated trunks: the release's torch trunk
+        import torch
+        torch.set_num_threads(threads)
+        trunk = rel.torch_trunk(release)
+        head = rel.load_head(release / json.loads((release / "config.json").read_text())["heads"]["tol"]["file"])
+        read = int(json.loads((release / "config.json").read_text())["preprocessing"]["read_size"])
+
+        def load(paths):
+            return np.stack([rel.read_square(p, read) for p in paths])
+
+        def run(x):
+            with torch.inference_mode():
+                f = trunk(torch.from_numpy(x)).float().numpy()
+            return {"feat": f, "emb": rel.embed_features(f, head).astype(np.float32)}
+        return load, run
     import onnxruntime as ort
-    rel = _release_module()
     opts = ort.SessionOptions()
     opts.intra_op_num_threads, opts.inter_op_num_threads = threads, 1
-    sess = ort.InferenceSession(str(RELEASE / "trunk.onnx"), opts, providers=["CPUExecutionProvider"])
+    sess = ort.InferenceSession(str(release / "trunk.onnx"), opts, providers=["CPUExecutionProvider"])
+    read = int(json.loads((release / "config.json").read_text())["preprocessing"]["read_size"])   # ToL 256; V2-S 460
 
     def load(paths):
-        return np.stack([rel.read_square(p, 256) for p in paths])
+        return np.stack([rel.read_square(p, read) for p in paths])
 
     def run(x):
         f, e = sess.run(["features", "embedding"], {"images": x})
@@ -194,8 +275,17 @@ def _encoder(model: str, threads: int):
 
 def embed(a) -> None:
     from concurrent.futures import ThreadPoolExecutor
+    if getattr(a, "release", None):
+        assert a.model not in ("tol", "bioclip2"), "tol and bioclip2 are fixed; give the new release another name"
+        reg = json.loads(RELEASES_FILE.read_text()) if RELEASES_FILE.exists() else {}
+        reg[a.model] = str(Path(a.release).resolve())
+        RELEASES_FILE.write_text(json.dumps(reg, indent=1))
+    assert a.model in ("bioclip2", *RAW) or a.model in releases(), f"{a.model}: register it with --release"
+    if a.model not in ("tol", "bioclip2"):
+        _rare_index()
     load, run = _encoder(a.model, a.threads)
-    for name in (a.sets.split(",") if a.sets else SETS):
+    default = SETS if a.model in ("tol", "bioclip2") else [*SETS, "rare_species"]
+    for name in (a.sets.split(",") if a.sets else default):
         dst = OUT / ("emb_smoke" if a.limit else "emb") / a.model / name   # a smoke test never counts as done
         if (dst / "emb.npy").exists() and not a.limit:
             print(f"{name}: done", flush=True)
@@ -314,7 +404,12 @@ def plantdoc_1shot(feats: np.ndarray, d: pd.DataFrame, repeats: int = 5, by_name
 
 
 def _rare(model: str, layer: str = "emb"):
-    """TL1's Rare Species embeddings (dev/109 rare's mapping), BioCLIP-2's metadata order."""
+    """TL1's Rare Species embeddings (dev/109 rare's mapping), BioCLIP-2's metadata order; other ToL releases from
+    their own pass (`embed` set rare_species, same order)."""
+    if model not in ("tol", "bioclip2"):
+        if not (OUT / "emb" / model / "rare_species" / f"{layer}.npy").exists():
+            return None, None
+        return _emb(model, "rare_species", layer), _rare_index()["cls_idx"].to_numpy()
     sub = {"tol": "emb_rare", "bioclip2": "emb_rare_bioclip2"}[model]
     d = TOL_E1 / sub
     if layer != "emb":
@@ -350,7 +445,7 @@ def _flagged() -> set:
 def fewshot(a) -> None:
     rows = []
     flagged = _flagged()
-    for model, layers in (("bioclip2", ["emb"]), ("tol", ["emb", "feat"])):
+    for model, layers in _models_layers():
         for layer in layers:
             for task in SPECIES_TASKS:
                 if task == "rare_species":
@@ -466,9 +561,9 @@ KINGDOMS = {"plankton": None, "insects": "Animalia", "insects2": "Animalia", "pl
             "plantvillage": "Plantae", "medicinal_leaf": "Plantae", "camera_trap": "Animalia", "rare_species": None}
 
 
-def _tol_names():
+def _tol_names(release: Path = RELEASE):
     """ToL head vocabulary: binomial / genus / family / order -> list of (rank, index, kingdom)."""
-    lab = json.loads((RELEASE / "heads/tol.json").read_text())["labels"]
+    lab = json.loads((Path(release) / "heads/tol.json").read_text())["labels"]
     by = {}
     for r, names in enumerate(lab[:4]):
         for i, path in enumerate(names):
@@ -566,26 +661,30 @@ def _node_scores(emb: np.ndarray, head, nodes: list[tuple[int, int]], anc, rel, 
     return out
 
 
-def zeroshot_tol(a, rel) -> tuple[list[dict], pd.DataFrame]:
+def zeroshot_tol(a, model: str = "tol") -> tuple[list[dict], pd.DataFrame]:
     """The head's rows as class prototypes. Each benchmark class is mapped by name to a ToL node (species, else
     genus, family or order); scored by that node's marginal probability minus the mass of benchmark classes
     nested inside it (variants in ZS_VARIANTS); unmapped classes are never predicted; classes on one node tie
     (argmax keeps the first: in expectation over classes, 1/k each, the ceiling reported)."""
-    head = rel.load_head(RELEASE / "heads/tol.safetensors")
+    release = releases()[model]
+    rel = _release_module(release)
+    head = rel.load_head(release / "heads/tol.safetensors")
     anc = _species_ancestors(head)
-    lab, by = _tol_names()
+    lab, by = _tol_names(release)
     rows, maps = [], []
     for task in SPECIES_TASKS:
         if task == "rare_species":
             meta = pd.read_csv(RARE / "metadata.csv")
             ix = _with_idx(pd.DataFrame({"cls": meta["sciName"], "genus": meta["genus"], "species": meta["species"],
                                          "family": meta["family"], "order": meta["order"]}))
-            emb, _ = _rare("tol")   # TL1's stored head embedding (mini_trainer's; the release's equals it)
+            emb, _ = _rare(model)   # tol: TL1's stored head embedding (mini_trainer's; the release's equals it)
+            if emb is None:
+                continue
         else:
-            if not (OUT / "emb/tol" / task / "emb.npy").exists():
+            if not (OUT / "emb" / model / task / "emb.npy").exists():
                 continue
             ix = pd.read_parquet(OUT / "index" / f"{task}.parquet")
-            emb = _emb("tol", task, "emb")
+            emb = _emb(model, task, "emb")
         acc = {v: [] for v in ZS_VARIANTS}
         by_rank = {v: {} for v in ZS_VARIANTS}
         ceil = []
@@ -593,7 +692,7 @@ def zeroshot_tol(a, rel) -> tuple[list[dict], pd.DataFrame]:
             m = (ix.subset == s).to_numpy() if s else np.ones(len(ix), bool)
             sub = ix[m]
             mp = map_classes(task, sub, by).set_index("cls").loc[list(dict.fromkeys(sub["cls"]))]
-            mp["task"], mp["subset"] = task, s
+            mp["task"], mp["subset"], mp["model"] = task, s, model
             maps.append(mp.reset_index())
             ok = mp["rank"].to_numpy() >= 0
             uniq = list(dict.fromkeys((int(r), int(j)) for r, j in mp.loc[ok, ["rank", "node"]].to_numpy()))
@@ -623,7 +722,7 @@ def zeroshot_tol(a, rel) -> tuple[list[dict], pd.DataFrame]:
             reach = np.array([1.0 / share[n] if n is not None else 0.0 for n in node_of])
             ceil.append(float(reach[y].mean()))
         mpt = pd.concat([x for x in maps if x["task"].iloc[0] == task])
-        row = {"model": "tol head", "task": task, "ceiling (mapped, untied)": 100 * float(np.mean(ceil)),
+        row = {"model": f"{model} head", "task": task, "ceiling (mapped, untied)": 100 * float(np.mean(ceil)),
                "classes": len(mpt), "species": int((mpt["rank"] == 0).sum()), "genus": int((mpt["rank"] == 1).sum()),
                "family or order": int((mpt["rank"] >= 2).sum()), "unmapped": int((mpt["rank"] < 0).sum()),
                "paper (BioCLIP-2 text)": PAPER[task][0]}
@@ -641,10 +740,13 @@ def zeroshot(a) -> None:
     rows = zeroshot_bioclip2(a)
     rows.append({"model": "bioclip2 text", "task": "rare_species", "zero-shot": 76.7, "paper": 76.8,
                  "note": "2026-11-07 entry's reproduction (Hugging Face column names), not rerun"})
-    rel = _release_module()
-    t, maps = zeroshot_tol(a, rel)
+    t, maps = [], []
+    for model in tol_models():
+        tm, mm = zeroshot_tol(a, model)
+        t += tm
+        maps.append(mm)
     pd.DataFrame(rows + t).to_csv(OUT / "zeroshot.csv", index=False)
-    maps.to_csv(OUT / "zeroshot_class_map.csv", index=False)
+    pd.concat(maps, ignore_index=True).to_csv(OUT / "zeroshot_class_map.csv", index=False)
     print("written", OUT / "zeroshot.csv")
 
 
@@ -660,7 +762,7 @@ def newt(a) -> None:
     ix = pd.read_parquet(OUT / "index/newt.parquet")
     flagged = _flagged()
     rows = []
-    for model, layer in (("bioclip2", "emb"), ("tol", "emb"), ("tol", "feat")):
+    for model, layer in [(m, l) for m, ls in _models_layers() for l in ls]:
         if not (OUT / "emb" / model / "newt" / f"{layer}.npy").exists() or (a.models and model not in a.models.split(",")):
             continue
         e = _emb(model, "newt", layer)
@@ -727,7 +829,7 @@ def awa2(a) -> None:
     ref = OUT / "emb" / "bioclip2" / "awa2" / "emb.npy"
     ref_norm = float(np.linalg.norm(np.load(ref).astype(np.float32), axis=1).mean()) if ref.exists() else None
     rows = []
-    variants = [(m, l, s) for m, l in (("bioclip2", "emb"), ("tol", "emb"), ("tol", "feat"))
+    variants = [(m, l, s) for m, l in [(m, l) for m, ls in _models_layers() for l in ls]
                 for s in ((False,) if m == "bioclip2" else (False, True))]
     for model, layer, scaled in variants:
         if not (OUT / "emb" / model / "awa2" / f"{layer}.npy").exists() or (a.models and model not in a.models.split(",")):
@@ -1092,17 +1194,31 @@ def _u64(hexes) -> np.ndarray:
     return np.array([int(h, 16) for h in hexes], dtype=np.uint64)
 
 
+def run_all(a) -> None:
+    """One release through the whole suite: embed every set (Rare Species included), then few-shot, zero-shot, NeWT,
+    AwA2 and the report, every model already embedded scored alongside it."""
+    for k, v in {"sets": "", "batch": 16, "shard": 1024, "limit": 0, "runs": 3}.items():
+        if not hasattr(a, k):
+            setattr(a, k, v)
+    a.models = a.model        # NeWT and AwA2 refit only this model; the other models' rows are kept from their CSVs
+    for step in (embed, fewshot, zeroshot, newt, awa2, report):
+        t0 = time.time()
+        step(a)
+        print(f"== {step.__name__}: {time.time() - t0:.0f} s", flush=True)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     for name, fn in (("index", index), ("embed", embed), ("fewshot", fewshot), ("zeroshot", zeroshot),
                      ("newt", newt), ("awa2", awa2), ("overlap", overlap), ("verify", verify), ("clean", clean),
-                     ("report", report)):
+                     ("report", report), ("all", run_all)):
         sp = sub.add_parser(name)
         sp.set_defaults(fn=fn)
         sp.add_argument("--threads", type=int, default=4)
-        if name == "embed":
-            sp.add_argument("--model", choices=["bioclip2", "tol"], required=True)
+        if name in ("embed", "all"):
+            sp.add_argument("--model", required=True, help="bioclip2, tol, or a release registered with --release")
+            sp.add_argument("--release", help="a ToL release folder to register under --model (with predict.py)")
             sp.add_argument("--sets", default="")
             sp.add_argument("--batch", type=int, default=16)
             sp.add_argument("--shard", type=int, default=1024)

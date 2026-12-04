@@ -1,0 +1,25 @@
+# AMI trap detections on ERDA, order level: the full 2024-2025 run (owner GO 2026-12-01: "you can proceed with all the
+# rest once the model is done training"; scope 2024-2025, embeddings kept). dev/123 and dev/124 on the final weights of
+# tol_bundle_sp, staged in /data/au761367/benchmarks/ami_erda_job (run_full.sh there holds the ERDA share id, kept out
+# of this repository). Estimate 3.3-5.1 h on one B200 plus about 15 min for Kim's crops and the order head; cap 8 h.
+name = "lepinet-ami-full"
+replicas = 1
+[application]
+name = "pytorch-te"
+version = "26.05"
+[product]
+id = "gpu-nvidia-b200-1-gpu"
+category = "gpu-nvidia-b200"
+provider = "ucloud"
+[time_allocation]
+hours = 8
+[sync]
+local = "/data/au761367/benchmarks/ami_erda_job"
+remote = "/12347837/repos/ami_erda"
+[setup]
+script = "setup-ami.sh"
+run = "bash /work/ami_erda/run_full.sh"
+[[resources]]
+type = "file"
+path = "/12347837/repos/broad_taxa"
+read_only = true

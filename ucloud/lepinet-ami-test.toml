@@ -1,0 +1,25 @@
+# AMI trap detections on ERDA, order level (owner 2026-11-30: short B200 tests without asking; cost estimate before the
+# full run). dev/123 (order classifier) and dev/124 (download -> crop -> GPU -> parquet pipeline) on the E18 weights of
+# tol_bundle_sp, staged with the ERDA work lists in /data/au761367/benchmarks/ami_erda_job (run_test.sh there holds the
+# ERDA share id, kept out of this repository). Kim's MCC24 crops from /12347837/repos/broad_taxa (read-only).
+name = "lepinet-ami-test"
+replicas = 1
+[application]
+name = "pytorch-te"
+version = "26.05"
+[product]
+id = "gpu-nvidia-b200-1-gpu"
+category = "gpu-nvidia-b200"
+provider = "ucloud"
+[time_allocation]
+hours = 2
+[sync]
+local = "/data/au761367/benchmarks/ami_erda_job"
+remote = "/12347837/repos/ami_erda"
+[setup]
+script = "setup-ami.sh"
+run = "bash /work/ami_erda/run_test.sh"
+[[resources]]
+type = "file"
+path = "/12347837/repos/broad_taxa"
+read_only = true

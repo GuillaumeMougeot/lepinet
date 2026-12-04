@@ -1,0 +1,24 @@
+# Order-head question, check 2 (owner 2026-12-02): Kim's 125,135 MCC24 crops through the untrained DINOv3 ConvNeXt-L and
+# ViT-L/16 (dev/125, padded read as dev/123), to test whether the starting backbone explains v2's linear order head
+# trailing v1's. About 10 min on one B200; cap 1 h. Writes /work/ami_erda/out_rawkim only; reads no ERDA images.
+name = "lepinet-order-rawkim"
+replicas = 1
+[application]
+name = "pytorch-te"
+version = "26.05"
+[product]
+id = "gpu-nvidia-b200-1-gpu"
+category = "gpu-nvidia-b200"
+provider = "ucloud"
+[time_allocation]
+hours = 1
+[sync]
+local = "/data/au761367/benchmarks/ami_erda_job"
+remote = "/12347837/repos/ami_erda"
+[setup]
+script = "setup-ami.sh"
+run = "bash /work/ami_erda/run_rawkim.sh"
+[[resources]]
+type = "file"
+path = "/12347837/repos/broad_taxa"
+read_only = true

@@ -1,0 +1,25 @@
+# AMI ERDA second pass (owner GO 2026-12-02): every 2024-2025 detection through the final release again plus the untrained
+# DINOv3 ViT-L/16 (dev/124 run --raw-weights), for the joined order head. About 4-5 h on one B200 (first pass 3.65 h,
+# download-bound at 59 images/s); cap 8 h. 16 ERDA download slots: no local ERDA downloads while it runs. Writes
+# /work/ami_erda/out_raw only (run_raw.sh in the staged job folder holds the share id).
+name = "lepinet-ami-raw"
+replicas = 1
+[application]
+name = "pytorch-te"
+version = "26.05"
+[product]
+id = "gpu-nvidia-b200-1-gpu"
+category = "gpu-nvidia-b200"
+provider = "ucloud"
+[time_allocation]
+hours = 8
+[sync]
+local = "/data/au761367/benchmarks/ami_erda_job"
+remote = "/12347837/repos/ami_erda"
+[setup]
+script = "setup-ami.sh"
+run = "bash /work/ami_erda/run_raw.sh"
+[[resources]]
+type = "file"
+path = "/12347837/repos/broad_taxa"
+read_only = true

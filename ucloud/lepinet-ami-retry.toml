@@ -1,0 +1,25 @@
+# AMI trap detections on ERDA: retry of the 11 snapshots whose images returned 404 in lepinet-ami-full (12487970;
+# 1,310,912 crops: two older source shares root their paths at the year, fixed in dev/124 share_url 2026-12-01).
+# Same owner GO as lepinet-ami-full. About 1.4 M crops in about 0.11 M images: 30-45 min on one B200; cap 2 h.
+# Writes /work/ami_erda/out_retry only (run_retry.sh in the staged job folder holds the share id).
+name = "lepinet-ami-retry"
+replicas = 1
+[application]
+name = "pytorch-te"
+version = "26.05"
+[product]
+id = "gpu-nvidia-b200-1-gpu"
+category = "gpu-nvidia-b200"
+provider = "ucloud"
+[time_allocation]
+hours = 2
+[sync]
+local = "/data/au761367/benchmarks/ami_erda_job"
+remote = "/12347837/repos/ami_erda"
+[setup]
+script = "setup-ami.sh"
+run = "bash /work/ami_erda/run_retry.sh"
+[[resources]]
+type = "file"
+path = "/12347837/repos/broad_taxa"
+read_only = true
