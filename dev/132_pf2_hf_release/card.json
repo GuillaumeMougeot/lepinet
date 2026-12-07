@@ -1,0 +1,52 @@
+{
+ "title": "Family classifier for light-trap crops (EfficientNetV2-S)",
+ "summary": "Maps a crop of one object from a light-trap image to probabilities over 3,060 families of the tree of life, plus two classes for what traps also catch: Other (no organism: debris, blur, egg batches) and trap vegetation (leaf fragments, petals and other plant material: plants, but too fragmentary to name a family, so a class of their own under the plant kingdom). Order, class, phylum and kingdom are the exact sums of their families' probabilities. It also sorts each crop into Kim Bjerge's 16 broad categories (15 groups of arthropods and vegetation) or Other, two ways: `kim17`, a small head trained on his labelled trap crops, for trap crops; and `kim17_map`, a fixed table from families to his categories (no training), for photos. EfficientNetV2-S, about 26 M parameters, sized for a Raspberry Pi 5. The family model was trained on TreeOfLife-200M photos, then fine-tuned on light-trap crops whose family labels come from another model, Tree of Life v2.",
+ "license": "cc-by-nc-4.0",
+ "tags": [
+  "biology",
+  "biodiversity",
+  "insects",
+  "moths",
+  "light-trap",
+  "camera-trap",
+  "taxonomy",
+  "hierarchical-classification",
+  "image-classification",
+  "efficientnet",
+  "onnx",
+  "raspberry-pi"
+ ],
+ "results": [
+  {
+   "claim": "47,905 moth crops from 12 light traps in Denmark, identified by an expert (traps not in the training data), one padded view: family top-1 0.927, macro-F1 over the families 0.732; before fine-tuning on trap crops 0.799 / 0.511; Tree of Life v2 (a ViT-L/16 model, our teacher) 0.958 / 0.829",
+   "source": "[RESULTS PF2](https://github.com/GuillaumeMougeot/lepinet/blob/main/RESULTS.md)"
+  },
+  {
+   "claim": "Kim Bjerge's MCC24 (125,123 crops labelled by the dataset's authors from three Danish sites, 16 broad categories), default framing, each site predicted by a head fitted on the other two: macro-F1 over the 16 categories 0.879, accuracy 0.949 (mean of the three sites); the fixed map 0.839 / 0.898",
+   "source": "[RESULTS PK1, PK2](https://github.com/GuillaumeMougeot/lepinet/blob/main/RESULTS.md)"
+  },
+  {
+   "claim": "AMI-Traps (the AMI dataset's expert-labelled trap crops; Central America, north-eastern America, western Europe), Kim's categories: moth or not, balanced accuracy 0.915 / 0.945 / 0.964; Lepidoptera Macros or Micros on moths with a known family 0.843 / 0.945 / 0.942. ToL photos (27,898) in his 15 arthropod categories, through the fixed map: macro-F1 0.891",
+   "source": "[RESULTS PK2](https://github.com/GuillaumeMougeot/lepinet/blob/main/RESULTS.md)"
+  },
+  {
+   "claim": "TreeOfLife-200M test photos of the 3,060 families (2,853,493 images): family top-1 0.826, macro-F1 over the families 0.680, order top-1 0.889; before fine-tuning on trap crops 0.844 / 0.708 / 0.900",
+   "source": "[RESULTS PF2](https://github.com/GuillaumeMougeot/lepinet/blob/main/RESULTS.md)"
+  }
+ ],
+ "training": "**Data, first stage.** 51.3 M photos from TreeOfLife-200M (the BioCLIP 2 training set), downloaded again at 256 px on the short side, of the 3,060 families judged able to appear in a light-trap image: insects and other arthropods, but also plants, fungi and others (4 kingdoms, 18 phyla, 151 classes, 544 orders). Many of these photos are licensed for non-commercial use only by their contributors.\n\n**Data, second stage.** 350,367 crops from light-trap images of the AMI network, mixed 1:1 with 350,932 TreeOfLife-200M photos. A crop's label is the family that Tree of Life v2 names with a calibrated confidence (its answer at family rank or finer, at a threshold set for 95 % precision), kept only when a second model, a linear head over Kim Bjerge's 16 categories, agrees on the order. Near-duplicate frames of one insect were collapsed (cosine 0.85 between v2 embeddings, within a trap and night); at most 200 crops per trap-night and 10,000 per family. Two classes were added: Other (crops with no organism, egg batches included; 15,000) and trap vegetation (leaf fragments and other plant material; 15,000). The 12 Danish traps of the evaluation sets were left out, except 200 egg-batch crops in Other.\n\n**Recipe.** torchvision EfficientNetV2-S initialised from ImageNet-1k, a 1280-d linear layer, and a cosine classifier with a learned scale and bias. The loss is the cross-entropy at each of the five ranks, family to kingdom, on marginalised probabilities. Images are read at 256 px and cropped to 224, with light augmentation. First stage: 5 epochs, AdamW, learning rate 8e-4 with a warm-up of a quarter epoch then cosine to 0, batch 768 on 4 NVIDIA B200 GPUs, 6.5 h. Second stage: from the first stage's weights with the two new classes, 5 epochs of the mixture, AdamW, learning rate 1e-4, on one seventh of a B200, 1 h 22 min.\n\n**Kim Bjerge's categories.** A multinomial logistic regression from the 3,062 family logits to the 16 categories (inputs standardised, L2 penalty, C = 0.01 chosen on a tenth of the data), fitted on Kim Bjerge's 125,123 MCC24 crops, with his labels (the only training that uses human labels), framed with the default margin. `kim17_map` is not trained: each family is assigned to one category by its place in the taxonomy (order, suborder, or family for Tipulidae, Trichoceridae and Vespidae; plants to Vegetation; the rest to Other). Kim splits Lepidoptera into macro and micro by family but publishes no list, so the map uses the British and Danish macro-moth superfamilies (family placement after van Nieukerken et al. 2011). Other's probability is the sum of the probabilities of the Other class and of every family outside the 16; the 16 categories share the rest in the head's proportions, except that Lepidoptera Macros and Micros, a split Kim draws by family, share theirs in the map's proportions.",
+ "limitations": [
+  "The family labels of the 350,367 AMI trap crops used for fine-tuning come from a model (Tree of Life v2), not from experts: the family predictions inherit v2's errors and stay about 3 points of family top-1 behind it on trap crops. (The `kim17` head is the exception: it learned from Kim Bjerge's own labels.)",
+  "Fine-tuning on trap crops cost 1.8 points of family top-1 on ordinary photos (0.826 against 0.844). For photos taken by people, a model trained on photos does better.",
+  "Families with few training photos are recognised less well: macro-F1 0.54 for families with under 100 training photos, 0.80 above 10,000.",
+  "Evaluated on trap crops from Denmark only. The trap training data come from the AMI network's traps, so other regions and trap designs are untested.",
+  "Speed on a Raspberry Pi 5 is not measured yet: about 44 ms per crop on one core of a workstation CPU.",
+  "Kim Bjerge's categories: the head (`kim17`) was fitted on trap crops from three Danish sites and on margin-framed crops; use it for trap crops with the default framing. On photos it is poor (macro-F1 0.57 on ToL photos): use `kim17_map` there. Abroad it was checked on AMI-Traps for moth or not and macro or micro only; its other 14 categories are untested outside Denmark. Other holds every family outside the 16 as well as the Other class."
+ ],
+ "license_section": "**CC-BY-NC-4.0: non-commercial use only.** Many of the TreeOfLife-200M photos used for training are licensed for non-commercial use only (CC-BY-NC) by their contributors, so the weights are released for non-commercial use too.\n\n**ImageNet.** Training started from torchvision's EfficientNetV2-S weights pretrained on ImageNet-1k (`IMAGENET1K_V1`). ImageNet's terms of access allow its images to be used for non-commercial research and educational purposes only; torchvision notes that pretrained weights may carry terms from the data they were trained on. Non-commercial use of this model is consistent with both.\n\n**Kim Bjerge's categories.** The head for his 16 categories was trained on his MCC24 dataset (CC BY 4.0), listed under References.",
+ "citation": "@misc{mougeot2026familyeffnetv2sv1,\n  author    = {Mougeot, Guillaume and Svenning, Asger and Bjerge, Kim and H{\\o}ye, Toke T.},\n  title     = {Family classifier for light-trap crops (EfficientNetV2-S)},\n  year      = {2026},\n  publisher = {Hugging Face},\n  url       = {https://huggingface.co/gmougeot/family-effnetv2s-v1}\n}",
+ "license_files": [],
+ "sections_file": "/home/au761367/codes/lepinet/dev/132_pf2_hf_release/sections.md",
+ "references": "- **Training photos.** TreeOfLife-200M, the training set of BioCLIP 2: Gu, J. et al. (2025), *BioCLIP 2: Emergent Properties from Scaling Hierarchical Contrastive Learning*. Dataset: https://huggingface.co/datasets/imageomics/TreeOfLife-200M\n- **Kim Bjerge's categories and crops (MCC24).** Bjerge, K., Karstoft, H. and Høye, T. T. (2025), *Dataset for detecting nocturnal insects and a broad taxon classifier with 15 arthropod categories*, Zenodo, https://doi.org/10.5281/zenodo.15105293 (CC BY 4.0); and Bjerge, K., Karstoft, H. and Høye, T. T. (2024), *Towards edge processing of images from insect camera traps*, bioRxiv, https://doi.org/10.1101/2024.07.01.601488\n- **AMI-Traps (evaluation).** Jain, A. et al. (2024), *Insect Identification in the Wild: The AMI Dataset*, ECCV 2024.\n- **Implementation.** Training and this release's files: mini_trainer, https://github.com/asgersvenning/mini_trainer\n- **Research notes.** Experiments, results and their reasoning: https://github.com/GuillaumeMougeot/lepinet (`RESULTS.md`, `journal/`)",
+ "pipeline_image": "/home/au761367/codes/lepinet/dev/132_pf2_hf_release/pipeline.svg"
+}

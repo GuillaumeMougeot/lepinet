@@ -1,0 +1,46 @@
+{
+ "title": "Tree of Life v2: one image model for 190,199 species",
+ "summary": "Tree of Life v2 (ToL v2) maps a photo of an organism to probabilities at seven ranks, kingdom to species, over 190,199 species, and to an embedding. It is DINOv3 ViT-L/16 fine-tuned on 54.8 M images from TreeOfLife-200M. Each coarser rank is the exact sum of its species' probabilities. One command restricts it to your own list of taxa; other ways to specialise it to a project are listed below. From the lepinet project; a private preview for collaborators.",
+ "license": "other",
+ "license_name": "dinov3-license",
+ "license_link": "LICENSE.md",
+ "base_model": "timm/vit_large_patch16_dinov3.lvd1689m",
+ "license_text": "DINOv3 License, plus a non-commercial request for the training data (see Licence)",
+ "tags": [
+  "biology",
+  "biodiversity",
+  "taxonomy",
+  "tree-of-life",
+  "image-classification",
+  "image-feature-extraction",
+  "dinov3",
+  "vit"
+ ],
+ "results": [
+  {
+   "claim": "ToL test photos (3,045,752 images, 190,199 species): species top-1 0.851, species macro-F1 0.772; validation species macro-F1 0.781 at the end of training",
+   "source": "[RESULTS BK2, TL13](https://github.com/GuillaumeMougeot/lepinet/blob/main/RESULTS.md)"
+  },
+  {
+   "claim": "Lepidoptera test photos (629,742 images, 12,041 species), no fine-tuning: top-1 0.932, macro-F1 over the labelled species 0.904 (0.891 when a species predicted but never labelled counts as 0)",
+   "source": "[RESULTS TL13](https://github.com/GuillaumeMougeot/lepinet/blob/main/RESULTS.md)"
+  },
+  {
+   "claim": "Light-trap moth crops from Denmark (47,905), one view, all species: species top-1 0.679, against 0.851 on the ToL test photos",
+   "source": "[RESULTS BK2](https://github.com/GuillaumeMougeot/lepinet/blob/main/RESULTS.md)"
+  }
+ ],
+ "training": "**Data.** Images of TreeOfLife-200M (the BioCLIP 2 training set) downloaded again at 256 px on the short side: 54.8 M training, 3.05 M validation and 3.05 M test images of 190,199 species, with TreeOfLife-200M's seven ranks. Many images are licensed for non-commercial use only by their contributors.\n\n**Recipe.** timm `vit_large_patch16_dinov3.lvd1689m`, fine-tuned end to end. Images are read at 256 px and cropped to 224, with light augmentation. Species are sampled in proportion to the square root of their image count. The loss is the cross-entropy at each of the seven ranks, on marginalised logits. The learning rate is 8e-4, with a warm-up over 3 of 30 virtual epochs of 27.4 M samples, then cosine to 0: 822 M samples, about 15 passes. Global batch 768 on 4 NVIDIA B200 GPUs, fp16, about 89 h. The trunk, the head and the exported files were checked against the training framework (see Verification).",
+ "limitations": [
+  "Photos of whole organisms dominate the training data. On light-trap crops, species top-1 falls to 0.679, against 0.851 on test photos; a taxon list recovers part of the gap.",
+  "The vocabulary is TreeOfLife-200M's. Some synonyms are separate classes, and some species are missing: 286 of the 12,041 species in our Lepidoptera checklist have no class of their own. A species outside the vocabulary gets its nearest names; detecting such images was not calibrated for this release.",
+  "The input is the largest centred square of the image, and EXIF orientation is not applied: crop the organism first, and save phone photos upright.",
+  "Results are broken down for Lepidoptera and for the whole test set only."
+ ],
+ "license_section": "**The weights are distributed under the DINOv3 License** ([LICENSE.md](LICENSE.md)), because they are a derivative of Meta's DINOv3 weights, and that licence requires derivatives to be distributed under its own terms, with a copy included. Among other things it requires you to acknowledge DINOv3 in publications, to comply with trade controls, and not to use the model for military, weapons or other end uses it prohibits.\n\n**Request about the training data.** Many of the training images are licensed for non-commercial use only (CC-BY-NC) by their contributors. We ask that you use this model for non-commercial purposes too. This request is ours, about the data; it is not a term of the DINOv3 License.",
+ "citation": "@software{mougeot_lepinet_2026,\n  author = {Mougeot, Guillaume},\n  title  = {lepinet: hierarchical Lepidoptera identification that knows what it does not know},\n  year   = {2026},\n  url    = {https://github.com/GuillaumeMougeot/lepinet}\n}\n@article{simeoni2025dinov3,\n  title   = {DINOv3},\n  author  = {Sim{\\'e}oni, Oriane and others},\n  journal = {arXiv preprint arXiv:2508.10104},\n  year    = {2025}\n}\n@article{gu2025bioclip2,\n  title   = {BioCLIP 2: Emergent Properties from Scaling Hierarchical Contrastive Learning},\n  author  = {Gu, Jianyang and others},\n  journal = {arXiv preprint arXiv:2505.23883},\n  year    = {2025}\n}",
+ "license_files": [
+  "/home/au761367/codes/lepinet/data/hf_release/b8/LICENSE.md"
+ ],
+ "sections_file": "/home/au761367/codes/lepinet/dev/131_tol_hf_release/sections.md"
+}

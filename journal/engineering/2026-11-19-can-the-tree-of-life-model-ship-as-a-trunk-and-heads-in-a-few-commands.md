@@ -1,9 +1,10 @@
 # Can the Tree of Life model ship as a trunk and heads, in a few commands?
 
-**Kind:** subproject · **Status:** OPEN (2026-11-19). `mt_release` in mini_trainer (branch
-`feature/export-tol`) exports, verifies and packages a checkpoint in two commands; tol_full and TL4
-pass verification on real images. Open: the licence, calibration and int8 (owner's decisions and
-later work, listed at the end).
+**Kind:** subproject · **Status:** OPEN (2026-12-04). `mt_release` exports, verifies and packages a
+checkpoint in two commands. ToL v2 goes to a private Hugging Face repository for a colleague (owner,
+2026-12-04): the model and a filter by taxon list only, the other tricks offered on request (owner's
+minimal scope). Uploaded 2026-12-04: `AU-ECOS/tol-v2`, private, tag `v2.0` (commit 97f5967). Open:
+calibration of the open-set score, int8, the public release.
 
 Owner's request (2026-11-19): read everything lepinet learned about deploying a model (quantisation,
 ONNX, the app bundle, the Hugging Face releases), check that mini_trainer has it and is as easy to
@@ -218,6 +219,72 @@ A head trained on the frozen trunk (TL8) joins the same release with
 - A transformers `from_pretrained` path for the trunk (a rename; the head stays numpy or a small
   module)?
 - One repository per model, or one repository per trunk with heads as folders (the format allows both)?
+
+## 2026-12-04: ToL v2 for a colleague, private on Hugging Face
+
+**Owner's request.** Share ToL v2, trunk and head, with a colleague who will specialise it on their own data,
+privately for now and perhaps publicly later. The card should give code to use the model and each trick; the
+owner will keep asking which tricks to add.
+
+**Decided (owner, 2026-12-04).**
+- A private model repository under the owner's Hugging Face organisation `AU-ECOS`. The colleague is invited as
+  a member: a private repository on a personal account is visible to its owner only. Going public later is a
+  visibility switch, perhaps through a gated repository first.
+- Licence: B8's, the DINOv3 License with a copy included, plus our non-commercial request about the training
+  data. No percentage is claimed, because the licence mix of tol256 was never measured.
+- Tricks: a taxon list, three test-time views, the estimated prior, back-off, and a head trained on the frozen
+  trunk (TL16's route).
+- mt builds the folder with `mt_release package-hf`; the owner uploads. No agent uses a Hugging Face token.
+
+**Built.** `dev/131_tol_hf_release/`:
+- `specialise.py`, shipped next to `predict.py`. It needs numpy, onnxruntime, pillow and safetensors; torch only
+  for `train_head`. Its parts:
+  - `restrict`: a list of taxa at any rank, through `predict.subset`;
+  - `read_views`, `TTA3`: tta3bm's views;
+  - `em_prior`, `with_prior`;
+  - `backoff`, `calibrate`, `tops`, `indices`;
+  - `features`, `train_head`, `torch_head`, `save_head`: a head of the release's own form on cached features,
+    with TL16's optimiser and schedule.
+- `check.py`: each tool against the code behind its numbers. All passed on 2026-12-04:
+  - views pixel-identical to dev/117 (12 images x 3);
+  - `em_prior` identical to dev/107 (eps 0.01);
+  - back-off answers identical to dev/126 on 300,000 test rows at 95 % and 99 %. These rows reproduce BK1/BK2:
+    99.51 % answered, 74.9 % at species; 96.05 % and 51.0 % at 99 %;
+  - `calibrate` identical to dev/126's on 300,000 validation rows;
+  - one view through `specialise.logits` equal to `Release.predict` at all seven ranks;
+  - a trained head's torch logits within 2.5e-5 of `predict.score`; saving and reloading it is exact;
+  - no torch import outside `train_head`.
+- `card.json` (mt_release's card fields) and `sections.md` (the tricks, each with its measured effect: TL14, Z25,
+  Z23, BK1/BK2, TL16).
+- The back-off thresholds, taken from dev/126's `theta.npz` and `theta99.npz` (the per-taxon ones only), are in
+  `/data/au761367/lepinet/tol_v2_backoff/`. Card preview: `/data/au761367/lepinet/tol_v2_card_preview.md`.
+
+**Scope cut to the minimum (owner, same day).** "First let's be minimalist": publish the model; a user
+with a list of taxa can filter the head with it; a guide to the trunk, the head and the filter, with as
+little code as possible; then a table of the specialisation options, from least to most work, and an
+invitation to ask. Nothing else for now, and no BioCLIP-2 benchmark results in the card. So:
+- `specialise.py` and the back-off thresholds stay in `dev/131` (checked, ready if someone asks); the card's
+  table gives each option's measured effect (TL14, BK1, Z25, TL16) and points to the Community tab.
+- The filter goes into mini_trainer's standalone `predict.py` (mt): `restrict(head, names)` by name at any
+  rank, case ignored, and a `--taxa FILE` flag. The same request: folders as input, `--csv`, and batches.
+  The CLI passed every image to one trunk call, so a folder of thousands would have run out of memory.
+- The template's sentence about `model.safetensors` and `model.onnx` is printed only when they exist (this
+  release has neither).
+- Told the owner: without a paid plan's resource groups, an organisation member with the read role can read
+  every private repository of the organisation; and tagging the upload (`v2.0`) keeps later additions from
+  moving under the colleague.
+
+**Built and uploaded (2026-12-04).** mt's 569a727 (feature/lepinet-integration) adds `restrict`, `--taxa`,
+folders, `--batch` and `--csv` to the standalone `predict.py`, and `sections_file` to package-hf; it built
+`/data/au761367/lepinet/hf_tol_v2_stage` (hard links to release_final). `check.py shipped` passed on it:
+`restrict` selects `rows_for`'s rows on three lists with case ignored, and the CLI on 40 images in batches
+of 16 equals `Release.predict` at all seven ranks (probabilities within 5.8e-7); `images` and `isolated`
+passed too. The owner asked the supervisor to upload. The machine's browser login had no AU-ECOS rights
+(403); the owner made a fine-grained token with write access to AU-ECOS's repos. The repository was created
+private, then uploaded (Hub sizes and sha256 equal `config.json`'s) and tagged `v2.0`.
+
+**What the first card would not have claimed.** `train_head` is a re-implementation. TL16's head had a leaky ReLU and dropout,
+so `train_head` itself has no score on our data. The test-time views were measured only on trap crops.
 
 ## Commits (mini_trainer, branch `feature/export-tol`)
 

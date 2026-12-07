@@ -111,6 +111,11 @@ def test_hook_without_a_name_or_a_board_does_nothing(monkeypatch, capsys):
     ("Which loader?\n❯ 1. shards (Recommended)\n  2. staged\nEnter to select · ↑/↓ to navigate", "claude", False),
     ("Do you want to proceed?\n❯ 1. Yes\n  2. No", "claude", False),
     ("done.\n❯ please also chec", "claude", False),  # the owner is typing
+    ("done.\n❯\xa0[board] New message for you on the agent\n  board: run python3 /x/board.py unread", "claude", True),
+    # ^ Claude Code's input suggestion repeats an earlier nudge: no one is typing
+    ("done.\n\x1b[39m❯\xa0\x1b[2madd the sync_batchnorm flag and build the con…", "claude", True),  # a suggestion, dim
+    ("done.\n\x1b[39m❯\xa0please also chec", "claude", False),  # typed, with colours captured
+    ("Do you want to proceed?\n\x1b[39m❯\xa0\x1b[2m1. Yes\n  2. No", "claude", False),  # a dialog stays a dialog
     ("$ ", "bash", False),
 ])
 def test_nudge_is_typed_only_where_it_cannot_answer_for_anyone(pane, command, ok):

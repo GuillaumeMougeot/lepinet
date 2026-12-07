@@ -53,6 +53,7 @@ HEAD = re.compile(r"^(\S+ \S+) · (\S+) → (\S+) · (\S+)$")
 #: What a pane shows while a dialog waits for an answer: a keystroke there would answer it.
 DIALOG = ("Enter to select", "to navigate", "Esc to cancel", "Type something", "Do you want to")
 SHELLS = {"bash", "zsh", "sh", "fish", "dash"}
+NUDGE = "[board] New message for you"
 HOOK_BUDGET = 4000  # characters of messages a hook puts into context at once
 
 
@@ -141,15 +142,30 @@ def whoami(explicit: str | None = None) -> str | None:
     return r.stdout.strip() if r and r.returncode == 0 and r.stdout.strip() else None
 
 
+SGR = re.compile(r"\x1b\[([0-9;]*)m")
+
+
+def suggested(prompt_line: str) -> bool:
+    """True if the text after the prompt is drawn dim: Claude Code's input suggestion, which no one typed."""
+    rest = prompt_line.split("❯", 1)[1].lstrip(" \xa0")
+    m = SGR.match(rest)
+    return bool(m) and (m.group(1) == "2" or m.group(1).startswith("2;"))
+
+
 def nudge_verdict(pane_text: str, command: str) -> str | None:
-    """None if a nudge is safe to type into this pane, else why not. Pure, so it is tested."""
-    tail = "\n".join(pane_text.rstrip().split("\n")[-40:])
+    """None if a nudge is safe to type into this pane, else why not. Pure, so it is tested.
+
+    ``pane_text`` is ``capture-pane -e``: with colours, so a suggestion (dim) is told from typed text."""
+    lines = pane_text.rstrip().split("\n")[-40:]
+    plain = [SGR.sub("", ln) for ln in lines]
     if command in SHELLS:
         return "a plain shell"
-    if any(d in tail for d in DIALOG):
+    if any(d in "\n".join(plain) for d in DIALOG):
         return "a dialog is open"
-    prompt = [ln for ln in tail.split("\n") if ln.startswith("❯")]
-    if prompt and prompt[-1][1:].strip():
+    prompt = [(ln, raw) for ln, raw in zip(plain, lines) if ln.startswith("❯")]
+    pending = prompt[-1][0][1:].strip() if prompt else ""
+    # Not typing (2026-12-04): Claude Code's input suggestion, drawn dim, and our own nudge line offered back.
+    if pending and not pending.startswith(NUDGE) and not suggested(prompt[-1][1]):
         return "someone is typing"
     return None  # a busy agent queues the line until its turn ends
 
@@ -161,10 +177,10 @@ def nudge(name: str) -> str:
     if tmux("has-session", "-t", f"={name}").returncode != 0:
         return f"{name}: no tmux session; it reads the board when it next runs `unread`"
     command = tmux("display-message", "-p", "-t", target, "#{pane_current_command}").stdout.strip()
-    why = nudge_verdict(tmux("capture-pane", "-p", "-t", target).stdout, command)
+    why = nudge_verdict(tmux("capture-pane", "-p", "-e", "-t", target).stdout, command)
     if why:
         return f"{name}: not nudged ({why})"
-    line = f"[board] New message for you on the agent board: run python3 {HERE / 'board.py'} unread"
+    line = f"{NUDGE}: run python3 {HERE / 'board.py'} unread"
     tmux("send-keys", "-t", target, "-l", line)
     tmux("send-keys", "-t", target, "Enter")
     return f"{name}: nudged"
